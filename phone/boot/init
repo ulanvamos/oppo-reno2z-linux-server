@@ -1,0 +1,108 @@
+#!/bin/busybox sh
+# EN: sets up USB (serial shell + network), then switches to Alpine on userdata; falls back to a rescue shell over USB.
+# Reno 2Z kalici acilis: USB'yi kurar, userdata'daki Alpine'e gecer. Gecemezse USB'den kurtarma kabugu acar.
+# Yazdigi tek yer: boot bolumunun kullanilmayan sonu (24-28 MB arasi), yalnizca kendi kaydi icin.
+B=/bin/busybox
+$B mkdir -p /proc /sys /dev /config /run /tmp /root /sbin /usr/bin /usr/sbin /mnt
+$B mount -t proc proc /proc
+$B mount -t sysfs sysfs /sys
+$B mount -t devtmpfs devtmpfs /dev
+$B mkdir -p /dev/pts && $B mount -t devpts devpts /dev/pts
+$B mount -t tmpfs tmpfs /run
+$B --install -s
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=vt100
+log() { echo "RENOLNX: $*" > /dev/kmsg; }
+titre() { # sure(ms) tekrar
+    n=0; while [ $n -lt "$2" ]; do
+        for v in /sys/class/leds/vibrator /sys/class/timed_output/vibrator; do
+            [ -e $v/state ] && echo 1 > $v/state 2>/dev/null
+            [ -e $v/duration ] && echo "$1" > $v/duration 2>/dev/null
+            [ -e $v/activate ] && echo 1 > $v/activate 2>/dev/null
+            [ -e $v/enable ] && echo "$1" > $v/enable 2>/dev/null
+        done
+        sleep 1; n=$((n + 1))
+    done
+}
+# --- kayit: boot bolumunu ADI ve BOYUTU ile dogrular, tutmazsa hic yazmaz
+KAYIT=
+bul() { # depolama gec hazir olabilir, her kayitta yeniden bakar
+    KAYIT=
+    for u in /sys/class/block/*/uevent; do
+        d=${u%/uevent}
+        grep -qx PARTNAME=boot $u 2>/dev/null && [ "$(cat $d/size)" = 65536 ] && KAYIT=/dev/${d##*/}
+    done
+}
+i=0; bul; while [ -z "$KAYIT" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); bul; done
+kaydet() { # yuva: 0 -> 24MB, 1 -> 26MB (en fazla 2'ser MB)
+    bul; [ -b "$KAYIT" ] || return
+    { echo "RENOLNX-KAYIT $1 up=$(cut -d' ' -f1 /proc/uptime)"; dmesg; echo "RENOLNX-SON"; } | tail -c 2000000 > /run/k$1
+    dd if=/run/k$1 of=$KAYIT bs=4096 seek=$((6144 + $1 * 512)) conv=notrunc,fsync 2>/dev/null
+}
+log "init basladi: $(uname -r) kayit=[$KAYIT]"
+hostname reno2z
+titre 400 1 &
+
+# --- USB: orijinal recovery ile ayni yol (configfs + musb-hdrc)
+i=0; while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+log "udc=[$UDC] bekleme=${i}s"
+mount -t configfs none /config
+G=/config/usb_gadget/g1
+mkdir -p $G/strings/0x409 $G/configs/b.1/strings/0x409
+echo 0x1d6b > $G/idVendor; echo 0x0104 > $G/idProduct; echo 0x0100 > $G/bcdDevice; echo 0x0200 > $G/bcdUSB
+echo 0xEF > $G/bDeviceClass; echo 0x02 > $G/bDeviceSubClass; echo 0x01 > $G/bDeviceProtocol
+echo reno2z-linux > $G/strings/0x409/serialnumber
+echo Linux > $G/strings/0x409/manufacturer
+echo "Reno2Z Linux" > $G/strings/0x409/product
+echo usb > $G/configs/b.1/strings/0x409/configuration
+R=$G/functions/rndis.usb0
+mkdir $R && log "rndis tamam" || log "rndis HATA"
+echo 02:52:32:5a:00:02 > $R/host_addr; echo 02:52:32:5a:00:01 > $R/dev_addr
+# Windows'un surucuyu kendiliginden yuklemesi icin
+echo 1 > $G/os_desc/use; echo 0xcd > $G/os_desc/b_vendor_code; echo MSFT100 > $G/os_desc/qw_sign
+if [ -d $R/os_desc/interface.rndis ]; then
+    echo RNDIS > $R/os_desc/interface.rndis/compatible_id
+    echo 5162001 > $R/os_desc/interface.rndis/sub_compatible_id
+fi
+ln -s $R $G/configs/b.1/f1
+mkdir $G/functions/acm.gs0 && ln -s $G/functions/acm.gs0 $G/configs/b.1/f2 && log "acm tamam" || log "acm HATA"
+ln -s $G/configs/b.1 $G/os_desc/b.1
+kaydet 0
+# cmode: 1=otomatik 2=ZORLA HOST (deneme 1'in hatasi) 3=zorla aygit. Takilirsa PID 1'i durdurmasin diye arka planda.
+( echo "$UDC" > $G/UDC && log "gadget baglandi" || log "gadget HATA"
+  C=/sys/class/udc/$UDC/device/cmode
+  log "cmode once=$(cat $C)"; echo 3 > $C; log "cmode sonra=$(cat $C)"; titre 200 2 ) &
+
+# --- asil sistem: userdata bolumundeki Alpine
+sleep 1; mkdir -p /kok; i=0; KOK=
+while [ -z "$KOK" ] && [ $i -lt 15 ]; do
+    for u in /sys/class/block/*/uevent; do grep -qx PARTNAME=userdata $u 2>/dev/null && { d=${u%/uevent}; KOK=/dev/${d##*/}; }; done
+    [ -n "$KOK" ] || { sleep 1; i=$((i + 1)); }
+done
+log "kok=[$KOK] bekleme=${i}s"
+if [ -n "$KOK" ] && mount -t ext4 -o rw,noatime $KOK /kok; then
+    if [ -x /kok/sbin/init ] && [ -f /kok/etc/inittab ] && [ ! -e /kok/etc/kurtarma ]; then
+        log "Alpine'e geciliyor"; kaydet 0; umount /run
+        mount --move /dev /kok/dev && mount --move /proc /kok/proc && mount --move /sys /kok/sys && exec switch_root /kok /sbin/init
+        # gecis olmadiysa her seyi geri al ki kurtarma kabugu calissin
+        for m in dev proc sys; do $B mountpoint -q /kok/$m && $B mount --move /kok/$m /$m; done
+        log "switch_root HATA"; mount -t tmpfs tmpfs /run
+    else log "Alpine bulunamadi ya da kurtarma istendi"; umount /kok; fi
+else log "kok baglanamadi"; fi
+
+# --- KURTARMA: buraya yalnizca gecis olmazsa gelinir
+log "kurtarma modu"; IF=rndis0
+( while :; do [ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'; sleep 1; done ) &
+
+# --- durum: USB degisimini kaydeder, ilk 5 dakika 20 saniyede bir kaydi gunceller (cokertme yok)
+log "leds: $(ls /sys/class/leds | tr '\n' ' ') | vib: $(ls /sys/class/leds/vibrator 2>/dev/null | tr '\n' ' ')"
+t=0; onceki=
+while :; do
+    s=$(cat /sys/class/udc/$UDC/state 2>/dev/null)
+    if [ "$s" != "$onceki" ]; then log "usb durumu=[$s] t=${t}s"; onceki=$s; [ "$s" = configured ] && titre 800 1 & fi
+    if [ $((t % 20)) = 0 ] && [ $t -le 300 ]; then
+        log "t=${t}s net=[$(ls /sys/class/net | tr '\n' ' ')] guc=[$(for p in /sys/class/power_supply/*; do echo -n "${p##*/}=$(cat $p/online 2>/dev/null)/$(cat $p/type 2>/dev/null) "; done)]"
+        kaydet 1 &
+    fi
+    sleep 2; t=$((t + 2))
+done

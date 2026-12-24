@@ -1,0 +1,6 @@
+#!/sbin/openrc-run
+description="Islemci sicakligi bekcisi"
+supervisor=supervise-daemon
+command=/usr/local/sbin/reno-isi
+respawn_delay=2
+respawn_max=0

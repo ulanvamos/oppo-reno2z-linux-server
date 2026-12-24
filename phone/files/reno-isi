@@ -1,0 +1,31 @@
+#!/bin/sh
+# EN: thermal guard: slows the CPU down at 78 C; the hardware resets the phone at 117 C (which means boot loop)
+# Islemci sicakligi bekcisi: 117 derecede donanim telefonu sifirlar ve acilis dongusune girer.
+# Isininca en yuksek hizi kademe kademe dusurur, soguyunca geri acar.
+UST=${UST:-78}; ALT=${ALT:-68}; PIL_UST=${PIL_UST:-44}; ARALIK=${ARALIK:-2}
+bul() { for z in /sys/class/thermal/thermal_zone*; do [ "$(cat $z/type)" = "$1" ] && { echo $z/temp; return; }; done; }
+C=$(bul mtktscpu); B=/sys/class/power_supply/battery/temp
+# scaling_max_freq bu cekirdekte etkisiz; hizi MediaTek PPM yonetiyor (-1 = sinir yok)
+M=/proc/ppm/policy/hard_userlimit_max_cpu_freq
+K0="2000000 1800000 1548000 1375000 1175000 999000 774000"
+K6="2200000 2000000 1800000 1503000 1295000 1087000 850000"
+SON=7; k=1; eski=0
+sec() { shift $1; echo $1; }
+uygula() {
+  [ $k = $eski ] && return
+  if [ $k = 1 ]; then f0=-1; f6=-1; else f0=$(sec $k $K0); f6=$(sec $k $K6); fi
+  echo "0 $f0" > $M; echo "1 $f6" > $M
+  [ $eski != 0 ] && logger -t reno-isi "islemci ${c}C pil ${b}C -> hiz kademesi $k/$SON"
+  eski=$k; echo "$k" > /run/reno-isi.kademe
+}
+ac() { k=1; uygula; exit 0; }
+trap ac TERM INT
+[ -n "$C" ] || { logger -t reno-isi "islemci sicakligi okunamiyor"; exit 1; }
+while :; do
+  c=$(( $(cat $C) / 1000 )); b=$(( $(cat $B) / 10 ))
+  if [ $c -ge 95 ]; then k=$SON
+  elif [ $c -ge $UST ] || [ $b -ge $PIL_UST ]; then [ $k -lt $SON ] && k=$((k+1))
+  elif [ $c -le $ALT ] && [ $b -lt $((PIL_UST-2)) ]; then [ $k -gt 1 ] && k=$((k-1)); fi
+  uygula
+  sleep $ARALIK
+done

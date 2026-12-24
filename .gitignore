@@ -1,0 +1,11 @@
+# never commit phone dumps: they contain IMEI, keys and vendor code
+*.img
+*.bin
+*.tar
+*.tar.gz
+*.apk
+*.gguf
+*.pub
+reno2z
+yedek/
+__pycache__/

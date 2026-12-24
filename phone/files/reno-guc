@@ -1,0 +1,15 @@
+#!/bin/sh
+# EN: installed as reboot/poweroff/halt; refuses the cases that send this phone into a boot loop
+# Reno 2Z koruma: bu telefon kapanmadan sifirlaninca onyukleyicide donguye giriyor (yalnizca tuslarla cikiyor).
+# Bu yuzden reboot hic, poweroff/halt ise kablo takiliyken calismaz. Zorlamak icin: reboot --zorla
+ad=${0##*/}; usb=${RENO_USB:-/sys/class/power_supply/usb/online}
+calistir() { [ -n "$RENO_DENEME" ] && { echo "CALISIRDI: $*"; exit 0; }; logger -t reno-guc "$*"; exec /bin/busybox "$@"; }
+if [ "$1" = --zorla ]; then shift; calistir "$ad" "$@"; fi
+if [ "$ad" = reboot ]; then
+    echo "DURDURULDU: Bu telefon 'reboot' ile donguye giriyor ve uzaktan kurtarilamiyor."
+    echo "Yeniden baslatmak icin: kabloyu cikar, 'poweroff' yaz, 10 sn sonra guc tusuyla ac."; exit 1
+fi
+if [ "$(cat "$usb" 2>/dev/null)" != 0 ]; then
+    echo "DURDURULDU: Kablo takiliyken kapatinca telefon donguye giriyor. Once kabloyu cikar, sonra '$ad' yaz."; exit 1
+fi
+calistir "$ad" "$@"

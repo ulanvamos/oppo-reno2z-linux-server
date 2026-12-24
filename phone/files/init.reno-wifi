@@ -1,0 +1,4 @@
+#!/sbin/openrc-run
+description="Reno 2Z Wi-Fi cipi"
+depend() { need localmount; after bootmisc; before wpa_supplicant; }
+start() { ebegin "Wi-Fi cipi baslatiliyor"; /usr/local/sbin/reno-wifi > /var/log/reno-wifi.log 2>&1; eend $?; }

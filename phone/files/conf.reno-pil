@@ -1,0 +1,4 @@
+# Sarj araligi (yuzde) / charge window (percent). Degistirince: rc-service reno-pil restart
+UST=80
+ALT=60
+ARALIK=30

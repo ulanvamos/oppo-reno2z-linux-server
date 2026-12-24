@@ -1,0 +1,5 @@
+#!/sbin/openrc-run
+description="Reno 2Z USB agi"
+command=/usr/local/sbin/reno-usb-izle
+command_background=yes
+pidfile=/run/reno-usb.pid

@@ -1,0 +1,7 @@
+#!/sbin/openrc-run
+description="wlan0 icin DHCP"
+command=/sbin/udhcpc
+command_args="-f -S -R -i wlan0 -x hostname:reno2z"
+command_background=yes
+pidfile=/run/udhcpc.wlan0.pid
+depend() { need wpa_supplicant; provide net; }

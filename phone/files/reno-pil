@@ -1,0 +1,14 @@
+#!/bin/sh
+# EN: keeps the battery between ALT and UST percent
+# Pili ALT-UST yuzdeleri arasinda tutar. UST'te sarj durur (telefon kablodan beslenir), ALT'ta yeniden baslar.
+B=/sys/class/power_supply/battery; UST=${UST:-80}; ALT=${ALT:-60}; ARALIK=${ARALIK:-30}
+ac() { echo 1 > $B/mmi_charging_enable; }
+trap 'ac; exit 0' TERM INT
+ist=1; son=
+while :; do
+  y=$(cat $B/capacity)
+  if [ "$y" -ge "$UST" ]; then ist=0; elif [ "$y" -le "$ALT" ]; then ist=1; fi
+  [ "$(cat $B/mmi_charging_enable)" = "$ist" ] || echo $ist > $B/mmi_charging_enable   # kablo takilinca kernel sifirlayabilir
+  [ "$ist" = "$son" ] || { logger -t reno-pil "pil %$y: sarj $([ $ist = 1 ] && echo acik || echo durduruldu)"; son=$ist; }
+  sleep "$ARALIK" & wait $!
+done

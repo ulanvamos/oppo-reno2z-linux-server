@@ -1,0 +1,9 @@
+#!/bin/sh
+# EN: brings the USB network up only after the PC has configured it, otherwise it receives nothing
+# USB agi: kart, bilgisayar baglandiktan SONRA acilmali (yoksa paket almiyor)
+o=; while :; do
+  s=$(cat /sys/class/udc/*/state 2>/dev/null | head -n 1)
+  if [ "$s" != "$o" ]; then o=$s
+    [ "$s" = configured ] && { sleep 1; ip link set rndis0 down; sleep 1; ip link set rndis0 up; ip addr replace 169.254.77.1/16 dev rndis0; }
+  fi; sleep 2
+done

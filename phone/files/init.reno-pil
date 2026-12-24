@@ -1,0 +1,7 @@
+#!/sbin/openrc-run
+description="Pili belirli yuzdeler arasinda tutar"
+supervisor=supervise-daemon
+command=/usr/local/sbin/reno-pil
+respawn_delay=5
+export UST ALT ARALIK
+stop_post() { echo 1 > /sys/class/power_supply/battery/mmi_charging_enable; }

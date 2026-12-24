@@ -1,0 +1,7 @@
+#!/bin/sh
+# EN: adds a Wi-Fi network; the password is typed hidden and only the derived key is stored
+# Yeni Wi-Fi agi ekler. Sifre ekranda gorunmez, dosyaya duz yazi olarak kaydedilmez.
+F=/etc/wpa_supplicant/wpa_supplicant.conf
+printf 'Ag adi: '; read -r ad; printf 'Sifre (gorunmez): '; stty -echo; read -r s; stty echo; echo
+printf '%s\n' "$s" | wpa_passphrase "$ad" | grep -v '#psk' > /tmp/wa.$$ && grep -q 'psk=' /tmp/wa.$$ || { echo "Olmadi: sifre 8-63 karakter olmali."; rm -f /tmp/wa.$$; exit 1; }
+cat /tmp/wa.$$ >> $F; rm -f /tmp/wa.$$; unset s; wpa_cli -i wlan0 reconfigure; echo "Eklendi. Durum icin: wpa_cli -i wlan0 status"

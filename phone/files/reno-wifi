@@ -1,0 +1,28 @@
+#!/bin/sh
+# EN: starts the MT6631 Wi-Fi chip using the phone's own vendor files; Android partitions are mounted READ-ONLY
+# Reno 2Z Wi-Fi cipini baslatir. Android bolumleri SALT OKUNUR baglanir.
+[ -e /sys/class/net/wlan0 ] && exit 0
+P() { echo /dev/$(grep -lx "PARTNAME=$1" /sys/class/block/sd*/uevent | cut -d/ -f5); }
+A=/android; mkdir -p $A /run/apex /mnt/vendor
+mount -t ext4 -o ro,noload $(P system) $A; mount -t ext4 -o ro,noload $(P vendor) $A/vendor; ln -sfn $A/vendor /vendor
+mount -t tmpfs tmpfs $A/apex; mount -t tmpfs tmpfs $A/data; mount -t tmpfs tmpfs $A/linkerconfig; mount -t tmpfs tmpfs $A/mnt
+for a in com.android.runtime:com.android.runtime com.android.vndk.current:com.android.vndk.v30; do
+  f=${a%%:*}; h=${a##*:}; unzip -o -q $A/system/apex/$f.apex apex_payload.img -d /run/apex/$f; mkdir -p $A/apex/$h; mount -t ext4 -o ro,loop,noload /run/apex/$f/apex_payload.img $A/apex/$h
+done
+for m in dev proc sys; do mount --bind /$m $A/$m; done
+mkdir -p $A/mnt/vendor/nvdata $A/data/vendor/nvramwifi $A/data/vendor/macwifi
+mount -t ext4 -o ro,noload $(P nvdata) $A/mnt/vendor/nvdata; ln -sfn $A/mnt/vendor/nvdata /mnt/vendor/nvdata
+cat > /run/a.sh <<'X'
+#!/bin/sh
+export LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64:/apex/com.android.vndk.v30/lib64 ANDROID_ROOT=/system ANDROID_DATA=/data
+exec /usr/sbin/chroot /android "$@"
+X
+chmod +x /run/a.sh
+# SIRA ONEMLI: 1) wmt_drv + wmt_loader (ayar dosyasi YOKKEN, yoksa hazirligi atlar) 2) ayarlar + launcher 3) Wi-Fi modulleri
+insmod /vendor/lib/modules/wmt_drv.ko; sleep 1; timeout 15 /run/a.sh /vendor/bin/wmt_loader > /run/loader.log 2>&1
+echo H4sIAAAAAAACCu3UvW7TUBgGYKdJ2o4MXAIjslpArdgYGJGoECMSRIkFFsSO7CgQqZfRu2DhMhgYuABGRi6AoQPHP0nL4WeLYHge6cjOd2Kf782xczhOWmdPHp+9/1xcJv/YzTD2rn3+FsbtMKoySW70tYej7vg0jEVVLrJquX5eZ9Uqn2ZN/aCpR/ddZVWdl0VzOrizw/6rMo1bSjdrH/Tf+TLojofhuGjm6mWyH93n1qDpuZiVVbK9buNBmJuWRVGv6/a6Z4Of56ev8kU+a0/3j96dnJ7e303Wvve06zPtW0q3y8eZvv8m0/mw3/e9q0yja9d8DPWjMCazvN3b5p6P9v6a9+Tu8W7yRjmblrZh46xfQ4+zKg9bnyTtKzaMnpNsMlt3p8N1Vu/seYx67lpKu9WjlpKLUJgvXyfjqP4h1ItVNZknXZZPf84yON7hu9VnCS2mbTt9jF9++xejq+dsFM2dh8LbN5NisyUX0RdeZu3UOBzvzXf3H9FHaTpJ+yUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOD/8QPurBr2AAACAA== | base64 -d | gunzip > /dev/__properties__; chown 0:0 /dev/__properties__; chmod 444 /dev/__properties__
+(setsid /run/a.sh /vendor/bin/wmt_launcher -p /vendor/firmware/ -o 1 > /run/launcher.log 2>&1 &); sleep 5
+insmod /vendor/lib/modules/wmt_chrdev_wifi.ko; insmod /vendor/lib/modules/wlan_drv_gen4m.ko
+(setsid /run/a.sh /vendor/bin/wlan_assistant > /run/assist.log 2>&1 &); sleep 2
+for i in 1 2 3; do timeout 25 sh -c 'echo 1 > /dev/wmtWifi' && break; sleep 3; done
+[ -e /sys/class/net/wlan0 ] && echo "wlan0 hazir" || { echo "wlan0 acilamadi"; exit 1; }
